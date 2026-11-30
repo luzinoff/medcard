@@ -759,19 +759,34 @@ luzMedApply(luzShared.pull(luzMedOwn()));
 function luzMedOnShared(){const before=settings.clientId;
  luzMedApply(luzShared.pull(luzMedOwn()));if(settings.clientId!==before){tok=null;tokExp=0}
  try{if(typeof renderAll==='function')renderAll()}catch{}}
-window.addEventListener('storage',e=>{if(e.key===LUZ_SHARED)luzMedOnShared()});
+window.addEventListener('storage',e=>{if(e.key===LUZ_SHARED)luzMedOnShared();if(e.key===PK(LS_DATA)&&tabCatchUp()){try{renderSafe()}catch{}}});
 const loadData=id=>normalize(JSON.parse(localStorage.getItem(keyFor(id,LS_DATA))||'null'));
 const loadMeta=id=>Object.assign({fileId:'',lastSync:0,everSignedIn:false},JSON.parse(localStorage.getItem(keyFor(id,LS_META))||'{}'));
 let data=loadData('me');
 let meta=loadMeta('me');
-syncPeople();
-const persist=()=>{localStorage.setItem(PK(LS_DATA),JSON.stringify(data));if(isMe())syncPeople()};
+/* ---- несколько вкладок (30.11.2026) ----
+   Вкладки делят localStorage и базу слияния. Отставшая вкладка писала свой
+   старый data, и при обмене с Диском свежие правки другой вкладки считались
+   удалёнными (так в Дневнике 30.11 пропала запись). tabBase — строка карты,
+   которую эта вкладка сама последней видела или записала; tabCatchUp() перед
+   сохранением, перед обменом, по событию storage и при возврате на вкладку
+   сливает трёхсторонне: база — tabBase, своё — data, чужое — хранилище. */
+var tabBase=null;
+const tabMark=()=>{try{tabBase=localStorage.getItem(PK(LS_DATA))}catch{tabBase=null}};
+function tabCatchUp(){
+ let s=null;try{s=localStorage.getItem(PK(LS_DATA))}catch{return false}
+ if(!s||s===tabBase)return false;
+ try{const o=normalize(JSON.parse(s)),b=tabBase?normalize(JSON.parse(tabBase)):undefined;
+  const m=merge3(b,data,o,false);m.updatedAt=Math.max(data.updatedAt||0,o.updatedAt||0);
+  data=normalize(m);tabBase=s;return true}catch{return false}}
+syncPeople();tabMark();
+const persist=()=>{const s=JSON.stringify(data);localStorage.setItem(PK(LS_DATA),s);tabBase=s;if(isMe())syncPeople()};
 const saveMeta=()=>localStorage.setItem(PK(LS_META),JSON.stringify(meta));
 /* список людей: из вашей карты (household) + имена из их карт */
 function syncPeople(){const h=Array.isArray(data.household)?data.household:[];people=h.filter(x=>x&&x.id&&!x.removed).map(x=>({id:x.id,name:x.name||''}));try{localStorage.setItem(LS_PEOPLE,JSON.stringify(people))}catch{}}
 function personName(id){if(id==='me'){const d=isMe()?data:loadData('me');return d.profile.name||'Моя карта'}const p=people.find(x=>x.id===id);const d=id===pid?data:null;return(d&&d.profile.name)||p?.name||'Без имени'}
 const saveSettings=()=>{localStorage.setItem(LS_SET,JSON.stringify(settings));luzShared.push(luzMedOwn())};
-function save(rerender=true){data.updatedAt=Date.now();persist();if(rerender)renderAll();else renderHeader();queueSync()}
+function save(rerender=true){const caught=tabCatchUp();data.updatedAt=Date.now();persist();if(rerender||caught)renderAll();else renderHeader();queueSync()}
 
 /* ================= Вычисления ================= */
 function anthroSorted(){return data.anthropometry.slice().sort((a,b)=>String(a.date).localeCompare(String(b.date)))}
@@ -1427,7 +1442,7 @@ function renderData(){const sample={medcard:{anthropometry:[{date:'2026-11-01',w
 
 function switchTo(id){if(id===pid)return;if(id!=='me'&&!people.some(x=>x.id===id))return;
  clearTimeout(SY.timer);SY.timer=null;SY.gen++;SY.pending=false;persist();
- pid=id;data=loadData(id);meta=loadMeta(id);if(!meta.everSignedIn&&loadMeta('me').everSignedIn){meta.everSignedIn=true;saveMeta()}
+ pid=id;data=loadData(id);meta=loadMeta(id);tabMark();if(!meta.everSignedIn&&loadMeta('me').everSignedIn){meta.everSignedIn=true;saveMeta()}
  docQ='';docKind='';flTr='';flYear=0;imgFilter='Все';labPanel='cbc';infFilter='';labAll=false;donorAll=false;aiChatId=null;
  document.body.classList.toggle('other',!isMe());renderAll();show('home');window.scrollTo(0,0);
  setSync('',autoOn()?'Синхронизация…':(settings.clientId?'Не подключено':'Локально'));if(autoOn())syncNow(false).catch(()=>{});
@@ -2129,6 +2144,7 @@ async function syncNow(interactive,mode='sync'){
   const ids=await listFiles(FN);if(stale())throw authErr('OFF');const bad=new Set();
   const raws=await Promise.all(ids.map((id,i)=>getFile(id).catch(e=>{if(i===0)throw e;bad.add(id);return null})));if(stale())throw authErr('OFF');
   let remote=null;for(const r of raws){if(!isObj(r)||!r.profile)continue;const n=normalize(r);remote=remote?merge3(undefined,remote,n,(remote.updatedAt||0)>=(n.updatedAt||0)):n}
+  tabCatchUp();
   const before=stab(data),t0=Date.now();
   const next=!remote||mode==='up'?data:mode==='down'?remote:mergeDB(data,remote);
   data=normalize(next);persist();const now=stab(data),got=now!==before,body=JSON.stringify(data);
@@ -2267,7 +2283,7 @@ else syncNow(false).catch(()=>{});
 /* дневник — после первой синхронизации, чтобы не спорить с ней за вход */
 setTimeout(()=>diaryAuto(),1500);setTimeout(()=>hgImport(),800);
 /* вернулись на вкладку — подтянуть правки с других устройств */
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible')return;if(autoOn())queueSync();diaryAuto()});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible')return;if(tabCatchUp()){try{renderSafe()}catch{}}if(autoOn())queueSync();diaryAuto()});
 /* ================= Установка как приложение (PWA) =================
    Как в дневнике: манифест, иконки и sw.js лежат в репозитории рядом с index.html.
    Подключаются только по http(s); открытый с диска файл работает как раньше. */
