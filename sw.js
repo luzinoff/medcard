@@ -4,7 +4,7 @@
    за 4 с или сети нет совсем — открывается последняя сохранённая копия.
    Медицинские данные здесь не хранятся и не проходят: они в localStorage
    и на Google Диске. Чужие адреса (Google, Gemini, DeepSeek) не трогаем. */
-const CACHE = 'medcard-v1';
+const CACHE = 'medcard-v2';
 const SCOPE = self.registration.scope;               // …/medcard/
 const PAGE = SCOPE;                                   // ключ кэша для страницы
 const STATIC = ['manifest.webmanifest', 'icon-192.png', 'icon-512.png',

@@ -2105,7 +2105,16 @@ function mergeDB(local,remote){const base=loadBase(),pa=(local.updatedAt||0)>=(r
  /* Защита: если слияние выкидывает много своих записей, а не пару штук — это не удаление, а чужая пустая копия. Объединяем. */
  const lc=ownCount(local),rc=ownCount(remote),mc=ownCount(m);
  if(base&&lc-mc>5&&mc<lc*0.8){m=merge3(undefined,local,remote,pa);SY.warn=`В облаке была неполная копия (${rc} записей против ${lc} здесь) — данные этого устройства сохранены и выгружены.`}
+ hgDedupe(m);
  m.updatedAt=Math.max(local.updatedAt||0,remote.updatedAt||0);return m}
+/* Перенос целей из дневника мог сработать на двух устройствах до первой синхронизации —
+   у каждого свои id, после слияния цель дважды (30.11.2026: 17 дублей). Один gid — одна цель:
+   остаётся «Сделано», потом «Отменено», при равенстве — меньший id (на всех устройствах одинаково). */
+function hgDedupe(d){const L=d&&d.plans;if(!Array.isArray(L))return 0;
+ const rk=s=>s==='Сделано'?0:s==='Отменено'?1:2,best=new Map();
+ for(const p of L){if(!p||!p.gid)continue;const b=best.get(p.gid);
+  if(!b||rk(p.status)<rk(b.status)||(rk(p.status)===rk(b.status)&&String(p.id)<String(b.id)))best.set(p.gid,p)}
+ const n=L.length;d.plans=L.filter(p=>!p||!p.gid||best.get(p.gid)===p);return n-d.plans.length}
 let renderLater=false;
 function renderSafe(){const a=document.activeElement;if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&!a.closest('dialog')){renderLater=true;return}renderLater=false;renderAll()}
 document.addEventListener('focusout',()=>setTimeout(()=>{if(renderLater)renderSafe()},0));
