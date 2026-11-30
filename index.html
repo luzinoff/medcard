@@ -406,7 +406,7 @@ function normalize(o){const b=blank();o=o||{};const d=Object.assign(b,o);d.profi
  if(!d.diary||typeof d.diary!=='object'||Array.isArray(d.diary))d.diary={months:{}};d.diary.months??={};
  if(!Array.isArray(d.household))d.household=[];
  d.labs.forEach(t=>{t.id??=uid();t.results=Array.isArray(t.results)?t.results:[]});
- for(const k of Object.keys(SCH))d[k].forEach(r=>r.id??=uid());return d}
+ for(const k of Object.keys(SCH))d[k].forEach(r=>r.id??=uid());hgDedupe(d);return d}
 const DEF_SET={clientId:'',geminiKey:'',geminiModel:'gemini-3.6-flash',aiProvider:'',dsKey:'',dsModel:'',keepOriginals:true,diaryAuto:true,iv:{'Цельная кровь':60,'Плазма':14,'Тромбоциты':14,'Эритроциты':60,'Гранулоциты':30}};
 let settings=Object.assign({},DEF_SET,JSON.parse(localStorage.getItem(LS_SET)||'{}'));settings.iv=Object.assign({},DEF_SET.iv,settings.iv||{});
 ['scope','fileName','folderId','diaryFile'].forEach(k=>delete settings[k]);
@@ -933,6 +933,8 @@ function hgImport(db){if(!isMe())return 0;
  let got;try{got=new Set(JSON.parse(localStorage.getItem('medcard.hgImported')||'[]'))}catch{got=new Set()}
  const have=new Set(data.plans.map(x=>x.gid).filter(Boolean));let n=0;
  for(const g of db.goals){if(!g||!g.id||!hs.includes(g.scope)||have.has(g.id)||got.has(g.id)||!String(g.text||'').trim())continue;
+  const same=data.plans.find(p=>!p.gid&&(!p.status||p.status==='Запланировано')&&hgT(p.title)===hgT(g.text));
+  if(same){same.gid=g.id;if(g.done)same.status='Сделано';got.add(g.id);n++;continue}
   const r=hgRule(g.text);
   data.plans.push({id:uid(),gid:g.id,title:String(g.text).trim(),status:g.done?'Сделано':'Запланировано',created:g.created||today(),kind:r.kind,match:r.match,notes:'Перенесено из дневника'});
   got.add(g.id);n++}
@@ -2129,7 +2131,14 @@ function hgDedupe(d){const L=d&&d.plans;if(!Array.isArray(L))return 0;
  const rk=s=>s==='Сделано'?0:s==='Отменено'?1:2,best=new Map();
  for(const p of L){if(!p||!p.gid)continue;const b=best.get(p.gid);
   if(!b||rk(p.status)<rk(b.status)||(rk(p.status)===rk(b.status)&&String(p.id)<String(b.id)))best.set(p.gid,p)}
- const n=L.length;d.plans=L.filter(p=>!p||!p.gid||best.get(p.gid)===p);return n-d.plans.length}
+ let M=L.filter(p=>!p||!p.gid||best.get(p.gid)===p);
+ /* Вторая ступень: одинаковые открытые цели (то же название и срок) — например, перенесённая из дневника
+    и та же, внесённая вручную или из документа. Остаётся та, что с gid, потом с меньшим id. */
+ const op=p=>p&&(!p.status||p.status==='Запланировано')&&hgT(p.title),key=p=>hgT(p.title)+'|'+(p.due||''),keep=new Map();
+ for(const p of M){if(!op(p))continue;const b=keep.get(key(p));if(!b||(!!p.gid>!!b.gid)||(!!p.gid===!!b.gid&&String(p.id)<String(b.id)))keep.set(key(p),p)}
+ M=M.filter(p=>{if(!op(p))return true;const b=keep.get(key(p));if(b===p)return true;for(const f of['gid','kind','match','notes'])if(!b[f]&&p[f])b[f]=p[f];return false});
+ const n=L.length;d.plans=M;return n-M.length}
+function hgT(t){return String(t||'').toLowerCase().replace(/ё/g,'е').replace(/[\s.,;:!?«»"']+/g,' ').trim()}
 let renderLater=false;
 function renderSafe(){const a=document.activeElement;if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&!a.closest('dialog')){renderLater=true;return}renderLater=false;renderAll()}
 document.addEventListener('focusout',()=>setTimeout(()=>{if(renderLater)renderSafe()},0));
