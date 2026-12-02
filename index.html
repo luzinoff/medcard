@@ -681,25 +681,17 @@ function luzBackupSheet(getTok,app,fname,hint){
    слова. Пустая привязка — подбирается по названию цели (HG_RULES), так что старые
    планы и перенесённые цели работают без ручной настройки. */
 const HG_KINDS=['Анализ','Исследование','Лечение','Донация','Операция','Врач','Другое'];
-const HG_RULES=[
-  [/^\s*узнать|^\s*спросить|^\s*выяснить/i,'Другое',''],
-  [/контроль эрадикац|дыхательн[а-я]* тест|антиген h/i,'Анализ','pylori, хеликоб'],
-  [/ферритин/i,'Анализ','ферритин'],
-  [/тестостерон|половы[ех] гормон/i,'Анализ','тестостерон, ЛГ, ФСГ, ГСПГ, эстрадиол, пролактин'],
-  [/зппп|инфекци[ия] передающ/i,'Анализ','хламид, гонор, трихомон, микоплазм, уреаплазм, сифил, ВИЧ, андрофлор, патоген'],
-  [/аллерг|непереносим/i,'Анализ','IgE, аллерг'],
-  [/генетич/i,'Анализ','генет'],
-  [/хеликоб|pylori/i,'Лечение','pylori, хеликоб'],
-  [/фгдс|гастроскоп|эгдс/i,'Исследование','ФГДС, гастроскоп, ЭГДС'],
-  [/мрт.*шей|шей.*мрт/i,'Исследование','МРТ+шей'],
-  [/мрт.*поясн|поясн.*мрт/i,'Исследование','МРТ+поясн'],
-  [/узи.*мочепол|мочепол.*узи/i,'Исследование','УЗИ+почк, УЗИ+простат, УЗИ+мочев, УЗИ+мошон'],
-  [/фвд|спирометр/i,'Исследование','ФВД, спиро'],
-  [/донор|донац|сдать кровь|плазм/i,'Донация',''],
-  [/диспансериз|профосмотр|медосмотр/i,'Врач','диспансер, профосмотр, медосмотр'],
-  [/перегородк/i,'Операция','перегород, септопласт'],
-  [/ушн|уши|серн[а-я]* проб/i,'Врач','ушн, серн, оторинолар, сурдолог']];
-function hgRule(title){const t=String(title||'');for(const[re,k,m]of HG_RULES)if(re.test(t))return{kind:k,match:m};return{kind:'Другое',match:''}}
+/* Правила подбора привязки по названию цели — в данных карты (data.hgRules: [[регэксп, флаги, вид, привязка], …]).
+   С 02.12.2026 в коде их нет: у нового человека список пуст, цель без привязки — вид «Другое».
+   Блок общий с Дневником: там правила лежат в DB.hgRules. */
+let hgRulesSrc=null, HG_RULES=[];
+function hgRulesSync(){
+  let src=null; try{src=data}catch(e){}   // до инициализации карты правил нет
+  const R=src&&Array.isArray(src.hgRules)?src.hgRules:[]; if(R===hgRulesSrc) return;
+  hgRulesSrc=R; HG_RULES=[];
+  for(const r of R){try{HG_RULES.push([new RegExp(r[0],r[1]||''),r[2],r[3]||''])}catch(e){}}
+}
+function hgRule(title){const t=String(title||'');hgRulesSync();for(const[re,k,m]of HG_RULES)if(re.test(t))return{kind:k,match:m};return{kind:'Другое',match:''}}
 /* вид и привязка плана: свои, если заданы, иначе — по названию */
 function hgLink(p){const r=hgRule(p&&p.title);return{kind:HG_KINDS.includes(p&&p.kind)?p.kind:r.kind,match:String(p&&p.match!=null&&p.match!==''?p.match:r.match)}}
 function hgTest(text,match){const s=String(text||'').toLowerCase();
@@ -1246,12 +1238,9 @@ const hm2m=t=>{const[h,m]=String(t||'0:0').split(':').map(Number);return(h||0)*6
 const m2hm=m=>{m=((Math.round(m)%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')};
 const SLOT_LBL={'b-30':'до завтрака','b+30':'после завтрака','l-30':'до обеда','l+30':'после обеда','d-30':'до ужина','d+30':'после ужина','s':'на ночь'};
 const slotTime=(slot,M)=>slot==='s'?M.s:m2hm(hm2m(M[slot[0]])+Number(slot.slice(1)));
-const REG_TPL={hp:{title:'Эрадикация H. pylori (висмутовая квадротерапия)',days:14,items:[
- {name:'Эзомепразол',dose:'40 мг',slots:['b-30','d-30'],rule:'За 30 минут до завтрака и ужина, запить водой.'},
- {name:'Висмута субцитрат',dose:'120 мг',slots:['b-30','l-30','d-30','s'],rule:'За 30 минут до еды и на ночь. Стул и язык темнеют — это ожидаемо.'},
- {name:'Тетрациклин',dose:'500 мг',slots:['b+30','l+30','d+30','s'],rule:'После еды и на ночь, полным стаканом воды; после приёма не ложиться 30 минут. Не запивать молоком; магний, цинк, кальций, железо и антациды — за 2–3 часа до или после. Избегать солнца: повышает чувствительность кожи.'},
- {name:'Тинидазол',dose:'500 мг',slots:['b+30','d+30'],rule:'После еды. Алкоголь нельзя весь курс и ещё 3 дня после.'}],
- plan:{after:28,title:'Контроль эрадикации H. pylori: дыхательный тест или антиген в кале',notes:'Не раньше 4–6 недель после окончания курса. Эзомепразол и другие ИПП отменить за 2 недели до теста.'}}};
+/* Шаблоны курсов приёма — в данных карты: data.regTpl = {ключ:{title, label, days, items:[{name,dose,slots,rule}], plan:{after,title,notes}}}.
+   С 02.12.2026 в коде шаблонов нет: у нового человека список пуст, курс заполняется вручную. */
+const regTpls=()=>{let t=null;try{t=data&&data.regTpl}catch(e){}return t&&typeof t==='object'&&!Array.isArray(t)?t:{}};
 let regDay=null,regLog={};
 const regEnd=r=>addDays(r.start,(+r.days||1)-1);
 /* День курса начинается не в полночь, а за 3 часа до завтрака: приём «на ночь» в 00:20 — это конец того же дня курса */
@@ -1298,7 +1287,7 @@ function takeDose(r,d,i,k){const id=doseId(r,d,i,k);if(data.doses.some(x=>x.id==
  data.doses.push({id,rid:r.id,date:d,item:i,slot:k,at:d===courseToday(r)?nowLocal():plannedAt(r,d,t)})}
 function regForm(r){const isNew=!r;r=r||{id:uid(),title:'',start:today(),days:14,meals:{...MEALS_DEF},items:[],notes:''};
  const row=(it={})=>`<div class="regit"><input data-f="name" placeholder="Препарат" value="${esc(it.name||'')}"><input data-f="dose" placeholder="Доза" value="${esc(it.dose||'')}" style="max-width:90px"><input data-f="times" placeholder="08:00, 20:00" value="${esc((it.times||[]).join(', '))}" title="Время приёма через запятую"><input type="hidden" data-f="slots" value="${esc((it.slots||[]).join(','))}"><textarea data-f="rule" rows="1" placeholder="Как принимать">${esc(it.rule||'')}</textarea><button class="ghost danger" data-act="regit-del" title="Убрать">✕</button></div>`;
- modal(isNew?'Новый курс':'Курс: '+r.title,`${isNew?`<div class="row" style="margin-bottom:8px"><span class="muted">Шаблон:</span><button class="sm" data-act="reg-tpl" data-t="hp">H. pylori: эзомепразол + висмут + тетрациклин + тинидазол</button></div>`:''}
+ modal(isNew?'Новый курс':'Курс: '+r.title,`${isNew&&Object.keys(regTpls()).length?`<div class="row" style="margin-bottom:8px"><span class="muted">Шаблон:</span>${Object.entries(regTpls()).map(([k,t])=>`<button class="sm" data-act="reg-tpl" data-t="${esc(k)}">${esc(t.label||t.title||k)}</button>`).join('')}</div>`:''}
  <div class="grid"><label class="f">Название<input name="rt" value="${esc(r.title)}" placeholder="например, Антибиотики после операции"></label><label class="f">Начало<input type="date" name="rs" value="${r.start}"></label><label class="f">Дней<input type="number" name="rd" value="${r.days}" min="1" max="365"></label></div>
  <div class="muted" style="margin:10px 0 4px">Время еды и сна — из них считается время приёма «до/после еды» и «на ночь»:</div>
  <div class="grid" style="grid-template-columns:repeat(4,1fr)">${[['b','Завтрак'],['l','Обед'],['d','Ужин'],['s','Сон']].map(([k,l])=>`<label class="f">${l}<input type="time" name="m${k}" value="${(r.meals||MEALS_DEF)[k]}"></label>`).join('')}</div>
@@ -1314,14 +1303,14 @@ function regForm(r){const isNew=!r;r=r||{id:uid(),title:'',start:today(),days:14
   /* препараты курса — в «Курсовое лечение» (и в «Принимаю сейчас» на сводке) */
   data.medications=data.medications.filter(m=>m.rid!==nr.id||nr.items.some(it=>it.name===m.name));
   nr.items.forEach(it=>{let m=data.medications.find(m=>m.rid===nr.id&&m.name===it.name);if(!m){m={id:uid(),rid:nr.id,kind:'Курс',name:it.name};data.medications.push(m)}Object.assign(m,{dose:it.dose,freq:`${it.times.length} р/д: ${it.times.join(', ')}`,start:nr.start,end:regEnd(nr),result:nr.title})});
-  if(isNew&&nr.tpl&&REG_TPL[nr.tpl]?.plan){const P=REG_TPL[nr.tpl].plan;data.plans.push({id:uid(),rid:nr.id,due:addDays(regEnd(nr),P.after),title:P.title,notes:P.notes,status:'Запланировано'})}
+  if(isNew&&nr.tpl&&regTpls()[nr.tpl]?.plan){const P=regTpls()[nr.tpl].plan;data.plans.push({id:uid(),rid:nr.id,due:addDays(regEnd(nr),P.after),title:P.title,notes:P.notes,status:'Запланировано'})}
   regDay=null;save();show('meds')}}]);
  const D=$('#dlgB');D.dataset.tpl='';D._row=row;D._r=r}
 function regFormAct(act,b){const D=$('#dlgB');
  if(act==='regit-add'){D.querySelector('#regItems').insertAdjacentHTML('beforeend',D._row());return}
  if(act==='regit-del'){b.closest('.regit').remove();return}
  const M={b:D.querySelector('[name=mb]').value,l:D.querySelector('[name=ml]').value,d:D.querySelector('[name=md]').value,s:D.querySelector('[name=ms]').value};
- if(act==='reg-tpl'){const T=REG_TPL[b.dataset.t];D.querySelector('[name=rt]').value=T.title;D.querySelector('[name=rd]').value=T.days;D._r.tpl=b.dataset.t;
+ if(act==='reg-tpl'){const T=regTpls()[b.dataset.t];if(!T)return;D.querySelector('[name=rt]').value=T.title;D.querySelector('[name=rd]').value=T.days;D._r.tpl=b.dataset.t;
   D.querySelector('#regItems').innerHTML=T.items.map(it=>D._row({...it,times:it.slots.map(s=>slotTime(s,M))})).join('');return}
  if(act==='reg-recalc'){D.querySelectorAll('.regit').forEach(el=>{const sl=el.querySelector('[data-f=slots]').value;if(sl)el.querySelector('[data-f=times]').value=sl.split(',').map(s=>slotTime(s,M)).join(', ')})}}
 function doseEdit(id){const x=data.doses.find(z=>z.id===id);if(!x)return;const r=data.regimens.find(z=>z.id===x.rid),it=r?.items[x.item];
@@ -1412,7 +1401,7 @@ function showDoc(id){const d=docById(id);if(!d)return;const items=[];for(const k
 
 /* ================= Раздел данных ================= */
 function sIn(k,label,type='text',ph=''){return`<label class="f">${label}<input type="${type}" data-set="${k}" value="${esc(settings[k]||'')}" placeholder="${esc(ph)}"></label>`}
-function renderData(){const sample={medcard:{anthropometry:[{date:'2026-11-01',weight:82.4,height:181}],donations:[{date:'2026-10-20',type:'Плазма',volume:600}],labs:[{date:'2026-10-15',panel:'cbc',lab:'Инвитро',results:[{param:'Гемоглобин',value:152,unit:'г/л',refLow:130,refHigh:170}]}]}};
+function renderData(){const sample={medcard:{anthropometry:[{date:'2026-01-15',weight:70,height:175}],donations:[{date:'2026-01-10',type:'Цельная кровь',volume:450}],labs:[{date:'2026-01-05',panel:'cbc',lab:'Лаборатория',results:[{param:'Гемоглобин',value:140,unit:'г/л',refLow:130,refHigh:170}]}]}};
  $('#data').innerHTML=`<h2>⚙️ Импорт и настройки</h2><p class="lead">Загрузка документов через ИИ, данные из дневника, синхронизация с Google Диском.</p>
  <div class="card"><h3>📄 Распознать документы через Gemini</h3>
   <div class="drop" id="drop">Нажмите, чтобы выбрать PDF или фото — можно сразу несколько<br><span class="muted">Файлы также можно перетащить в любое место окна, вставить фото через Ctrl+V или нажать «📄 Загрузить документ» в шапке</span></div>
@@ -1470,15 +1459,13 @@ async function delPerson(id){const p=people.find(x=>x.id===id);if(!p)return;
  dlg.close();toast('Карта удалена')}
 function renderHeader(){$('#hname').textContent=isMe()?(data.profile.name||''):'';const wb=$('#who');if(wb){wb.innerHTML=isMe()?'👥':'👤 '+esc(personName(pid))+' ▾';wb.classList.toggle('pri',!isMe())}const ps=$('#pstats');if(ps)ps.innerHTML=profileStats()}
 /* ================= Обострения =================
-   Что отслеживаем — data.trackers (герпес, боль в спине…), отметки дней — data.flares: одна запись на трекер и день,
+   Что отслеживаем — data.trackers (например, головная боль), отметки дней — data.flares: одна запись на трекер и день,
    id = <трекер>|<дата>, поэтому отметки одного дня с двух устройств при слиянии сходятся в одну запись.
    Эпизод — подряд идущие отметки; пропуск одного дня эпизод не разрывает (FL_GAP). Эпизоды не хранятся — считаются из отметок. */
 const FL_SCALES={pain:{name:'Сила 0–10',lv:[0,1,2,3,4,5,6,7,8,9,10]},stage:{name:'Стадия',lv:[1,2,3,4,5],lab:['покалывание, зуд','пузырьки','язвочки, мокнет','корочка','заживает']},none:{name:'Без оценки',lv:[]}};
-const FL_TPL=[
- {name:'Герпес',icon:'👄',scale:'stage',places:['Губа','Нос','Лицо','Другое'],meds:['Ацикловир, таблетки','Валацикловир','Мазь с ацикловиром','Пластырь от герпеса'],trig:['Простуда, ОРВИ','Стресс','Недосып','Солнце','Переохлаждение','Алкоголь'],diary:{supp:['ацикловир','валацикловир'],words:['герпес'],meds:[]}},
- {name:'Боль в спине',icon:'🦴',scale:'pain',places:['Поясница','Шея','Грудной отдел','Отдаёт в ногу','Отдаёт в руку'],meds:['Ибупрофен','Нимесулид','Мазь','ЛФК','Массаж'],trig:['Подъём тяжести','Долго сидел','Сквозняк','Неудобный сон','Тренировка','Стресс'],diary:{supp:['миорелаксант'],words:['бол спин','спин бол','бол поясниц','поясниц бол','заклин спин','заклин поясниц','защем спин','защем поясниц','продул спин','прострел'],meds:['обезболивающее']}},
- {name:'Головная боль',icon:'🤕',scale:'pain',places:['Лоб','Виски','Затылок','Одна сторона'],meds:['Ибупрофен','Парацетамол','Цитрамон'],trig:['Недосып','Стресс','Погода','Алкоголь','Пропуск еды','Долго за экраном'],diary:{supp:[],words:['бол голов','голов бол','головн бол','мигрен'],meds:['обезболивающее']}},
- {name:'Изжога',icon:'🔥',scale:'pain',places:[],meds:['Омепразол','Антацид'],trig:['Острое','Жирное','Кофе','Алкоголь','Еда перед сном'],diary:{supp:[],words:['изжог'],meds:['омепразол','антацид']}}];
+/* Шаблоны обострений (название, значок, шкала, места, средства, триггеры, правила поиска в дневнике) —
+   в данных карты: data.flTpl = [...]. С 02.12.2026 в коде их нет: новый человек заводит своё через «＋ Своё». */
+const flTplList=()=>{let t=null;try{t=data&&data.flTpl}catch(e){}return Array.isArray(t)?t:[]};
 const FL_GAP=2,FL_K={place:'places',meds:'meds',trig:'trig'};
 let flTr='',flYear=0;
 const flTrackers=all=>data.trackers.filter(t=>all||!t.archived);
@@ -1524,7 +1511,7 @@ function flDay(tr,d){const T=flT(tr);if(!T)return;let ex=data.flares.find(f=>f.i
 
 function flEdit(id,tpl){const ex=id?flT(id):null,T=ex||{...(tpl||{name:'',icon:'📅',scale:'pain',places:[],meds:[],trig:[]})};
  const ta=(k,l)=>`<label class="f wide">${l} <span class="muted">— по одному в строке</span><textarea name="${k}">${esc((T[k]||[]).join('\n'))}</textarea></label>`;
- const DR=T.diary===undefined?(FL_TPL.find(x=>norm(x.name)===norm(T.name))?.diary||null):T.diary;
+ const DR=T.diary===undefined?(flTplList().find(x=>norm(x.name)===norm(T.name))?.diary||null):T.diary;
  const dta=(k,l)=>`<label class="f">${l}<textarea name="d_${k}" style="min-height:72px">${esc(((DR||{})[k]||[]).join('\n'))}</textarea></label>`;
  const body=`<div class="grid"><label class="f">Что отслеживать<input name="name" value="${esc(T.name)}" placeholder="например, Герпес"></label>
   <label class="f">Значок<input name="icon" value="${esc(T.icon||'')}" maxlength="4"></label>
@@ -1579,24 +1566,24 @@ function flHit(day,R){if(!day||!flRuleOn(R))return null;const sp=(day.supp||[]).
  if(!((R.supp||[]).some(has)||(R.words||[]).some(p=>flPhrase(day.note,p))))return null;
  return[...new Set([...(R.supp||[]),...(R.meds||[])].filter(has).map(flCap))]}
 function flFromDiary(db){const days=db.days||{},ks=Object.keys(days).filter(k=>/^\d{4}-\d{2}-\d{2}$/.test(k)&&k<=today()).sort();
- for(const T of data.trackers)if(T.diary===undefined){const tp=FL_TPL.find(x=>norm(x.name)===norm(T.name));if(tp&&tp.diary)T.diary=JSON.parse(JSON.stringify(tp.diary))}
+ for(const T of data.trackers)if(T.diary===undefined){const tp=flTplList().find(x=>norm(x.name)===norm(T.name));if(tp&&tp.diary)T.diary=JSON.parse(JSON.stringify(tp.diary))}
  const keep=data.flares.filter(f=>f.src!=='diary'),have=new Set(keep.map(f=>f.id)),add=[];
  for(const T of data.trackers){if(!flRuleOn(T.diary))continue;const skip=new Set(T.dSkip||[]);
   for(const d of ks){if(skip.has(d)||have.has(flId(T.id,d)))continue;const h=flHit(days[d],T.diary);if(h)add.push({id:flId(T.id,d),tr:T.id,date:d,src:'diary',...(h.length?{meds:h}:{})})}}
  data.flares=keep.concat(add);
- const sug={};FL_TPL.forEach(tp=>{if(!flRuleOn(tp.diary)||data.trackers.some(t=>norm(t.name)===norm(tp.name)))return;const n=ks.filter(d=>flHit(days[d],tp.diary)).length;if(n)sug[tp.name]=n});
+ const sug={};flTplList().forEach(tp=>{if(!flRuleOn(tp.diary)||data.trackers.some(t=>norm(t.name)===norm(tp.name)))return;const n=ks.filter(d=>flHit(days[d],tp.diary)).length;if(n)sug[tp.name]=n});
  return{n:add.length,sug}}
 function flRediary(){if(!isMe())return;readDiaryQuiet().then(r=>{if(r)applyDiary(r.db,r.src,true)}).catch(()=>{})}
-function flSugCreate(name){const tp=FL_TPL.find(x=>x.name===name);if(!tp||data.trackers.some(t=>norm(t.name)===norm(name)))return;
+function flSugCreate(name){const tp=flTplList().find(x=>x.name===name);if(!tp||data.trackers.some(t=>norm(t.name)===norm(name)))return;
  const r={id:'t'+uid(),created:today(),...JSON.parse(JSON.stringify(tp))};data.trackers.push(r);flTr=r.id;delete(data.diary.flSug||{})[name];save();toast(`«${name}» заведено — подтягиваю дни из дневника`,4000);flRediary()}
 function flSugHTML(){const S=Object.entries(data.diary?.flSug||{}).filter(([n])=>!data.trackers.some(t=>norm(t.name)===norm(n)));if(!S.length)return'';
- return`<div class="card"><h3>📓 Найдено в дневнике</h3><p style="margin-top:0" class="muted">По записям дневника (лекарства и заметки дня) есть дни, похожие на обострения. Заведите — отметки подтянутся сами и дальше будут обновляться из дневника. Тексты заметок в карту не переносятся.</p><div class="row">${S.map(([n,c])=>{const tp=FL_TPL.find(x=>x.name===n);return`<button data-act="fl-sug" data-name="${esc(n)}">${tp?.icon||''} ${esc(n)} · ${flDays(c)}</button>`}).join('')}</div></div>`}
+ return`<div class="card"><h3>📓 Найдено в дневнике</h3><p style="margin-top:0" class="muted">По записям дневника (лекарства и заметки дня) есть дни, похожие на обострения. Заведите — отметки подтянутся сами и дальше будут обновляться из дневника. Тексты заметок в карту не переносятся.</p><div class="row">${S.map(([n,c])=>{const tp=flTplList().find(x=>x.name===n);return`<button data-act="fl-sug" data-name="${esc(n)}">${tp?.icon||''} ${esc(n)} · ${flDays(c)}</button>`}).join('')}</div></div>`}
 function flDiaryNote(T){const R=T.diary;if(!flRuleOn(R)||!data.flares.some(f=>f.tr===T.id&&f.src==='diary'))return'';
  return`<p class="muted" style="margin:10px 0 0">📓 Часть отметок — из дневника: ${[(R.supp||[]).length?'дни с '+R.supp.join(', '):'',(R.words||[]).length?'заметки со словами «'+R.words.slice(0,4).join('», «')+'»'+(R.words.length>4?'…':''):''].filter(Boolean).join('; ')}.${(R.supp||[]).length?' По дням приёма лекарства эпизод короче настоящего: это дни таблеток, а не всего обострения.':''} Правила — ⚙️.</p>`}
 
 function renderFlares(){const el=$('#flares');if(!el)return;const TS=flTrackers(),AR=data.trackers.filter(t=>t.archived);
  const head=`<h2>📅 Обострения</h2><p class="lead">Отмечайте дни, когда беспокоит, — эпизоды и статистика считаются сами. Подряд идущие дни (пропуск одного не в счёт) — один эпизод.</p>`;
- const tpl=`<div class="row">${FL_TPL.filter(x=>!data.trackers.some(t=>norm(t.name)===norm(x.name))).map(x=>`<button data-act="fl-new" data-tpl="${FL_TPL.indexOf(x)}">${x.icon} ${esc(x.name)}</button>`).join('')}<button data-act="fl-new" data-tpl="">＋ Своё</button></div>`;
+ const tpl=`<div class="row">${flTplList().filter(x=>!data.trackers.some(t=>norm(t.name)===norm(x.name))).map(x=>`<button data-act="fl-new" data-tpl="${flTplList().indexOf(x)}">${x.icon} ${esc(x.name)}</button>`).join('')}<button data-act="fl-new" data-tpl="">＋ Своё</button></div>`;
  const arch=AR.length?`<p class="muted">Не отслеживаются: ${AR.map(t=>`<button class="sm ghost" data-act="fl-unarch" data-tr="${t.id}">${esc(t.icon||'')} ${esc(t.name)} — вернуть</button>`).join(' ')}</p>`:'';
  if(!TS.length){el.innerHTML=head+flSugHTML()+`<div class="card"><h3>Что отслеживать?</h3><p style="margin-top:0">Выберите готовый шаблон или добавьте своё. На «Сводке» появится кнопка: одно касание — день отмечен, повторное — сила, место, лекарства, возможная причина. Отметить можно и задним числом.</p>${tpl}</div>${arch}`;return}
  if(!TS.some(t=>t.id===flTr))flTr=TS[0].id;const T=flT(flTr),s=flStats(T.id),t=today(),mk=data.flares.find(f=>f.id===flId(T.id,t));
@@ -2219,7 +2206,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(
   case'fl-other':flDay(b.dataset.tr,addDays(today(),-1));break;
   case'fl-tr':flTr=b.dataset.tr;flYear=0;renderFlares();break;
   case'fl-year':flYear=+b.dataset.y;renderFlares();break;
-  case'fl-new':flEdit(null,b.dataset.tpl===''?null:FL_TPL[+b.dataset.tpl]);break;
+  case'fl-new':flEdit(null,b.dataset.tpl===''?null:flTplList()[+b.dataset.tpl]);break;
   case'fl-edit':flEdit(b.dataset.tr);break;
   case'fl-unarch':{const T=data.trackers.find(x=>x.id===b.dataset.tr);if(T){delete T.archived;flTr=T.id;save()}break}
   case'fl-tg':b.classList.toggle('on');break;
